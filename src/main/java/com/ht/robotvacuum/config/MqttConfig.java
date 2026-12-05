@@ -1,6 +1,7 @@
 package com.ht.robotvacuum.config;
 
 import com.ht.robotvacuum.mqtt.MqttInboundHandler;
+import com.ht.robotvacuum.service.AlertService;
 import com.ht.robotvacuum.service.RobotStateService;
 import com.ht.robotvacuum.service.RobotTaskEventService;
 import lombok.extern.slf4j.Slf4j;
@@ -38,10 +39,10 @@ public class MqttConfig {
         options.setConnectionTimeout(properties.getConnectionTimeoutSeconds());
         options.setKeepAliveInterval(properties.getKeepAliveSeconds());
         options.setCleanSession(true);
-        // Integration 7 uses Paho recovery. Delay grows from 1s up to this configured limit.
+
         options.setAutomaticReconnect(true);
         options.setMaxReconnectDelay(properties.getRecoveryIntervalMs());
-        // The current broker allows anonymous access: leave username and password unset.
+
         return options;
     }
 
@@ -103,8 +104,9 @@ public class MqttConfig {
     @Bean
     @ServiceActivator(inputChannel = "mqttInputChannel")
     public MessageHandler mqttInboundHandler(MqttProperties properties, ObjectMapper mapper,
-                                             RobotStateService states, RobotTaskEventService tasks) {
-        return new MqttInboundHandler(properties, mapper, states, tasks);
+                                             RobotStateService states, RobotTaskEventService tasks,
+                                             AlertService alerts) {
+        return new MqttInboundHandler(properties, mapper, states, tasks, alerts);
     }
 
     @Bean

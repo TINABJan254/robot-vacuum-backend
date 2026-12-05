@@ -1,5 +1,6 @@
 package com.ht.robotvacuum.service;
 
+import com.ht.robotvacuum.dto.mqtt.MqttAlertDTO;
 import com.ht.robotvacuum.dto.response.ResGetAlertDTO;
 import com.ht.robotvacuum.dto.response.ResPageDTO;
 import com.ht.robotvacuum.mapper.AlertMapper;
@@ -12,6 +13,7 @@ import com.ht.robotvacuum.repository.RobotRepository;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import org.springframework.util.Assert;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
@@ -29,20 +31,27 @@ public class AlertService {
 
     private final AlertRepository alertRepository;
     private final RobotRepository robotRepository;
-    private final ServiceValidation validation;
     private final CrudAccess access;
     private final AlertMapper mapper;
 
     @Transactional
+    public void handleAlertFromRobot(@Positive long robotId, @NotNull @Valid MqttAlertDTO payload) {
+        Robot robot = new Robot();
+        robot.setId(robotId);
+        Alert alert = new Alert();
+        alert.setTitle(payload.title());
+        alert.setMessage(payload.message());
+        alert.setRobot(robot);
+        create(alert);
+    }
+
+    @Transactional
     public Alert create(@NotNull Alert alert) {
-        validation.requireNewId(alert.getId());
-        validation.validate(alert);
         if (alert.getMessage() != null) {
             Assert.isTrue(alert.getMessage().getBytes(StandardCharsets.UTF_8).length <= 65_535,
                     "Message exceeds TEXT capacity");
         }
         long robotId = alert.getRobot().getId();
-        validation.requirePositiveId(robotId, "Robot id");
         Robot robot = requireRobot(robotId);
 
         Alert created = new Alert();
@@ -53,7 +62,8 @@ public class AlertService {
     }
 
     public Alert getById(@Positive long id) {
-        return findAlert(id);
+        return alertRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Alert", id));
     }
 
     public Page<Alert> getAll(@NotNull Pageable pageable) {
@@ -66,41 +76,38 @@ public class AlertService {
     }
 
     @Transactional
-    public Alert update(@NotNull Alert alert) {
-        validation.requirePositiveId(alert.getId(), "Alert id");
-        Alert existing = findAlert(alert.getId());
-        validation.validate(alert);
+    public Alert update(@NotNull @Valid Alert alert) {
+        Alert existing = getById(alert.getId());
         if (alert.getMessage() != null) {
             Assert.isTrue(alert.getMessage().getBytes(StandardCharsets.UTF_8).length <= 65_535,
                     "Message exceeds TEXT capacity");
         }
         long robotId = alert.getRobot().getId();
-        validation.requirePositiveId(robotId, "Robot id");
         Robot robot = requireRobot(robotId);
 
         existing.setTitle(alert.getTitle());
         existing.setMessage(alert.getMessage());
         existing.setReadAt(alert.getReadAt());
         existing.setRobot(robot);
-        return alertRepository.save(existing);
+        return existing;
     }
 
     @Transactional
     public void deleteById(@Positive long id) {
-        alertRepository.delete(findAlert(id));
+        alertRepository.delete(getById(id));
     }
 
-    // HTTP operations enforce authorization in the same transaction.
     public ResGetAlertDTO getById(@Positive long id, Authentication authentication) {
         var actor = access.actor(authentication);
-        Alert existing = this.getById(id);
+        Alert existing = getById(id);
         access.ownsRobot(actor, existing.getRobot());
         return mapper.toGet(existing);
     }
 
     public ResPageDTO<ResGetAlertDTO> getAll(@NotNull Pageable pageable, Authentication authentication) {
         var actor = access.actor(authentication);
-        var page = actor.admin() ? this.getAll(pageable) : alertRepository.findByRobotUserId(actor.id(), pageable);
+        var page = actor.admin() ? alertRepository.findAll(pageable)
+                : alertRepository.findByRobotUserId(actor.id(), pageable);
         return ResPageDTO.from(page.map(mapper::toGet));
     }
 
@@ -113,8 +120,8 @@ public class AlertService {
     @Transactional
     public ResGetAlertDTO update(@Positive long id, Instant readAt, Authentication authentication) {
         var actor = access.actor(authentication);
-        Alert existing = lock(id);
-        access.lockRobots(actor, existing.getRobot().getId());
+        Alert existing = getById(id);
+        access.ownsRobot(actor, existing.getRobot());
         existing.setReadAt(readAt);
         return mapper.toGet(existing);
     }
@@ -122,15 +129,9 @@ public class AlertService {
     @Transactional
     public void deleteById(@Positive long id, Authentication authentication) {
         var actor = access.actor(authentication);
-        Alert existing = lock(id);
-        access.lockRobots(actor, existing.getRobot().getId());
-        this.deleteById(id);
-    }
-
-    private Alert lock(long id) {
-        validation.requirePositiveId(id, "Alert id");
-        return alertRepository.findLockedById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Alert", id));
+        Alert existing = getById(id);
+        access.ownsRobot(actor, existing.getRobot());
+        alertRepository.delete(existing);
     }
 
     private Robot requireRobot(long robotId) {
@@ -138,9 +139,4 @@ public class AlertService {
                 .orElseThrow(() -> new ResourceNotFoundException("Robot", robotId));
     }
 
-    private Alert findAlert(long id) {
-        validation.requirePositiveId(id, "Alert id");
-        return alertRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Alert", id));
-    }
 }

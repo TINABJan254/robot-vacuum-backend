@@ -6,7 +6,6 @@ import com.ht.robotvacuum.exception.DuplicateResourceException;
 import com.ht.robotvacuum.exception.ResourceNotFoundException;
 import com.ht.robotvacuum.mapper.ScheduleMapper;
 import com.ht.robotvacuum.model.Schedule;
-import com.ht.robotvacuum.repository.RobotRepository;
 import com.ht.robotvacuum.repository.ScheduleRepository;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -30,7 +29,6 @@ import java.util.List;
 public class ScheduleService {
 
     private final ScheduleRepository scheduleRepository;
-    private final RobotRepository robotRepository;
     private final RepeatScheduleService repeatService;
     private final CrudAccess access;
     private final ServiceValidation validation;
@@ -49,9 +47,7 @@ public class ScheduleService {
                 throw new DuplicateResourceException("A schedule cannot repeat the same day twice");
             }
         }
-        access.lockRobots(actor, robotId);
-        var robot = robotRepository.findById(robotId)
-                .orElseThrow(() -> new ResourceNotFoundException("Robot", robotId));
+        var robot = access.lockRobot(actor, robotId);
         Schedule schedule = new Schedule();
         schedule.setTime(time.truncatedTo(ChronoUnit.MINUTES));
         schedule.setEnabled(enabled);
@@ -67,7 +63,7 @@ public class ScheduleService {
                                     List<Integer> daysOfWeek, Authentication authentication) {
         var actor = access.actor(authentication);
         Schedule schedule = lock(id);
-        access.lockRobots(actor, schedule.getRobot().getId());
+        access.lockRobot(actor, schedule.getRobot().getId());
         Assert.isTrue(time != null || enabled != null || daysOfWeek != null,
                 "At least one schedule field is required");
         if (daysOfWeek != null) {
@@ -116,7 +112,7 @@ public class ScheduleService {
     public void deleteById(@Positive long id, Authentication authentication) {
         var actor = access.actor(authentication);
         Schedule schedule = lock(id);
-        access.lockRobots(actor, schedule.getRobot().getId());
+        access.lockRobot(actor, schedule.getRobot().getId());
         repeatService.deleteByScheduleId(id);
         scheduleRepository.delete(schedule);
     }

@@ -110,8 +110,7 @@ public class RobotService {
 
     @Transactional
     public ResGetRobotDTO unpair(@Positive long id, Authentication authentication) {
-        access.lockRobots(access.actor(authentication), id);
-        Robot robot = findRobot(id);
+        Robot robot = access.lockRobot(access.actor(authentication), id);
         robot.setUser(null);
         events.publishEvent(new RobotAccessChangedEvent(id));
         return mapper.toGet(robot);
@@ -130,8 +129,7 @@ public class RobotService {
     @Transactional
     public ResUpdateRobotDTO update(@NotNull Robot input, Authentication authentication) {
         var actor = access.actor(authentication);
-        access.lockRobots(actor, input.getId());
-        Robot existing = findRobot(input.getId());
+        Robot existing = access.lockRobot(actor, input.getId());
         if (!actor.admin() && ((input.getPairCode() != null
                 && !input.getPairCode().equals(existing.getPairCode()))
                 || (input.getUser() != null && input.getUser().getId() != actor.id()))) {
@@ -153,7 +151,7 @@ public class RobotService {
 
     @Transactional
     public void deleteById(@Positive long id, Authentication authentication) {
-        access.lockRobots(access.actor(authentication), id);
+        access.lockRobot(access.actor(authentication), id);
         this.deleteById(id);
         events.publishEvent(new RobotAccessChangedEvent(id));
     }
