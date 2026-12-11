@@ -93,9 +93,16 @@ public class UserService {
         return mapper.toGet(access.user(access.actor(authentication), id));
     }
 
-    public ResPageDTO<ResGetUserDTO> getAll(@NotNull Pageable pageable, Authentication authentication) {
+    public ResPageDTO<ResGetUserDTO> getAll(@NotNull Pageable pageable, String query,
+                                           Authentication authentication) {
         access.admin(access.actor(authentication));
-        return ResPageDTO.from(this.getAll(pageable).map(mapper::toGet));
+        Page<User> page;
+        if (query == null || query.isBlank()) {
+            page = this.getAll(pageable);
+        } else {
+            page = searchByNameOrId(query.strip(), pageable);
+        }
+        return ResPageDTO.from(page.map(mapper::toGet));
     }
 
     @Transactional
@@ -110,6 +117,16 @@ public class UserService {
         access.admin(actor);
         access.lockUser(actor, id);
         this.deleteById(id);
+    }
+
+    private Page<User> searchByNameOrId(String keyword, Pageable pageable) {
+        long id;
+        try {
+            id = Long.parseLong(keyword);
+        } catch (NumberFormatException ignored) {
+            return userRepository.findByNameContainingIgnoreCase(keyword, pageable);
+        }
+        return userRepository.findByIdOrNameContainingIgnoreCase(id, keyword, pageable);
     }
 
     private User findUser(long id) {

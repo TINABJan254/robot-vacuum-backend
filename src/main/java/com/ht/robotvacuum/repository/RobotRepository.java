@@ -25,5 +25,9 @@ public interface RobotRepository extends JpaRepository<Robot, Long> {
 
     Page<Robot> findByUserId(long userId, Pageable pageable);
 
+    Page<Robot> findByNameContainingIgnoreCase(String name, Pageable pageable);
+
+    Page<Robot> findByIdOrNameContainingIgnoreCase(long id, String name, Pageable pageable);
+
     boolean existsByUserId(long userId);
 }

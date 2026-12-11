@@ -120,9 +120,18 @@ public class RobotService {
         return mapper.toGet(access.robot(access.actor(authentication), id));
     }
 
-    public ResPageDTO<ResGetRobotDTO> getAll(@NotNull Pageable pageable, Authentication authentication) {
+    public ResPageDTO<ResGetRobotDTO> getAll(@NotNull Pageable pageable, String query,
+                                            Authentication authentication) {
         var actor = access.actor(authentication);
-        var page = actor.admin() ? this.getAll(pageable) : this.getByUserId(actor.id(), pageable);
+        Page<Robot> page;
+        if (query != null && !query.isBlank()) {
+            access.admin(actor);
+            page = searchByNameOrId(query.strip(), pageable);
+        } else if (actor.admin()) {
+            page = this.getAll(pageable);
+        } else {
+            page = this.getByUserId(actor.id(), pageable);
+        }
         return ResPageDTO.from(page.map(mapper::toGet));
     }
 
@@ -154,6 +163,16 @@ public class RobotService {
         access.lockRobot(access.actor(authentication), id);
         this.deleteById(id);
         events.publishEvent(new RobotAccessChangedEvent(id));
+    }
+
+    private Page<Robot> searchByNameOrId(String keyword, Pageable pageable) {
+        long id;
+        try {
+            id = Long.parseLong(keyword);
+        } catch (NumberFormatException ignored) {
+            return robotRepository.findByNameContainingIgnoreCase(keyword, pageable);
+        }
+        return robotRepository.findByIdOrNameContainingIgnoreCase(id, keyword, pageable);
     }
 
     private Robot prepareValues(Robot input) {
