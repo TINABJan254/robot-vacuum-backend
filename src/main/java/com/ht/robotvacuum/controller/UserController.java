@@ -51,6 +51,11 @@ public class UserController {
         return ResponseEntity.ok(service.getAll(pageable, query.getFirst("q"), authentication));
     }
 
+    @GetMapping("/admin/summary")
+    public ResponseEntity<ResGetAdminSummaryDTO> getAdminSummary(Authentication authentication) {
+        return ResponseEntity.ok(service.getAdminSummary(authentication));
+    }
+
     @PutMapping("/users/{id}")
     public ResponseEntity<ResUpdateUserDTO> update(@PathVariable long id,
             @RequestBody User input, Authentication authentication) {

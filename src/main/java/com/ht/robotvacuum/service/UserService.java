@@ -105,6 +105,11 @@ public class UserService {
         return ResPageDTO.from(page.map(mapper::toGet));
     }
 
+    public ResGetAdminSummaryDTO getAdminSummary(Authentication authentication) {
+        access.admin(access.actor(authentication));
+        return new ResGetAdminSummaryDTO(userRepository.count(), robotRepository.count());
+    }
+
     @Transactional
     public ResUpdateUserDTO update(@NotNull User input, Authentication authentication) {
         access.lockUser(access.actor(authentication), input.getId());
