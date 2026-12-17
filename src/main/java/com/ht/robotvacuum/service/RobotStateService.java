@@ -43,18 +43,12 @@ public class RobotStateService {
             throw new ResourceNotFoundException("Robot", robotId);
         }
 
-        RobotTelemetrySnapshot[] updated = new RobotTelemetrySnapshot[1];
-        states.compute(robotId, (id, previous) -> {
-            if (previous != null && !telemetry.getSentAt().isAfter(previous.getSentAt())) {
-                return previous; // Duplicates/older readings do not refresh receivedAt.
-            }
-            updated[0] = new RobotTelemetrySnapshot(id, telemetry.getBatteryPercent(), telemetry.getStatus(),
-                    telemetry.getMode(), telemetry.getSentAt(), receivedAt, false);
-            return updated[0];
-        });
-        if (updated[0] != null) {
-            // Notify live subscribers (WebSocket) outside of the map's compute lock.
-            events.publishEvent(new TelemetryUpdatedEvent(updated[0]));
+        RobotTelemetrySnapshot incoming = new RobotTelemetrySnapshot(robotId, telemetry.getBatteryPercent(),
+                telemetry.getStatus(), telemetry.getMode(), telemetry.getSentAt(), receivedAt, false);
+        RobotTelemetrySnapshot latest = states.merge(robotId, incoming,
+                (previous, current) -> current.getSentAt().isAfter(previous.getSentAt()) ? current : previous);
+        if (latest == incoming) {
+            events.publishEvent(new TelemetryUpdatedEvent(incoming));
         }
     }
 
@@ -69,11 +63,10 @@ public class RobotStateService {
 
     @Transactional(readOnly = true)
     public Optional<RobotTelemetrySnapshot> getLatest(long robotId, Authentication authentication) {
-        access.robot(access.actor(authentication), robotId);
+        requireReadAccess(robotId, authentication);
         return getLatest(robotId);
     }
 
-    // Internal read. HTTP/WebSocket callers use the authorized overload above.
     public Optional<RobotTelemetrySnapshot> getLatest(long robotId) {
         validation.requirePositiveId(robotId, "Robot id");
         RobotTelemetrySnapshot snapshot = states.get(robotId);

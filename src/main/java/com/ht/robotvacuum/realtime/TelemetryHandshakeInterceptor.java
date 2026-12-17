@@ -39,32 +39,34 @@ public class TelemetryHandshakeInterceptor implements HandshakeInterceptor {
                                    WebSocketHandler wsHandler, Map<String, Object> attributes) {
         Matcher match = PATH.matcher(request.getURI().getPath());
         if (!match.matches()) {
-            response.setStatusCode(HttpStatus.NOT_FOUND);
-            return false;
+            return reject(response, HttpStatus.NOT_FOUND);
         }
-        long robotId = Long.parseLong(match.group(1));
         if (!(request.getPrincipal() instanceof JwtAuthenticationToken authentication)) {
-            response.setStatusCode(HttpStatus.UNAUTHORIZED);
-            return false;
+            return reject(response, HttpStatus.UNAUTHORIZED);
         }
+
+        long robotId = Long.parseLong(match.group(1));
         try {
             states.requireReadAccess(robotId, authentication);
         } catch (ResourceNotFoundException ex) {
-            response.setStatusCode(HttpStatus.NOT_FOUND);
-            return false;
+            return reject(response, HttpStatus.NOT_FOUND);
         } catch (AuthenticationException ex) {
-            response.setStatusCode(HttpStatus.UNAUTHORIZED);
-            return false;
+            return reject(response, HttpStatus.UNAUTHORIZED);
         } catch (AccessDeniedException ex) {
-            response.setStatusCode(HttpStatus.FORBIDDEN);
-            return false;
+            return reject(response, HttpStatus.FORBIDDEN);
         }
+
         attributes.put(ROBOT_ID, robotId);
         Instant expiresAt = authentication.getToken().getExpiresAt();
         if (expiresAt != null) {
             attributes.put(TOKEN_EXPIRES_AT, expiresAt);
         }
         return true;
+    }
+
+    private static boolean reject(ServerHttpResponse response, HttpStatus status) {
+        response.setStatusCode(status);
+        return false;
     }
 
     @Override

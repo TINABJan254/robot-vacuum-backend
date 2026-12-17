@@ -13,6 +13,8 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 @RequiredArgsConstructor
 public class WebSocketConfig implements WebSocketConfigurer {
 
+    static final String TELEMETRY_PATH = "/api/v1/robots/*/telemetry/ws";
+
     private final TelemetryWebSocketHandler telemetryHandler;
     private final TelemetryHandshakeInterceptor telemetryHandshake;
 
@@ -20,7 +22,7 @@ public class WebSocketConfig implements WebSocketConfigurer {
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         // Default origin policy (same-origin only) is kept: native apps send no Origin header and are
         // accepted, while cross-site browser pages are rejected (no cross-site WebSocket hijacking).
-        registry.addHandler(telemetryHandler, "/api/v1/robots/*/telemetry/ws")
+        registry.addHandler(telemetryHandler, TELEMETRY_PATH)
                 .addInterceptors(telemetryHandshake);
     }
 }
