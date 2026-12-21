@@ -19,24 +19,21 @@ import java.util.UUID;
 public class RobotCommandService {
 
     private static final Duration COMMAND_TTL = Duration.ofSeconds(15);
-    // Hold-to-move: the app repeats MOVE every few hundred ms. A MOVE delivered late must not
-    // start the robot again long after the user has released the button. Kept a few seconds
-    // (not sub-second) to tolerate clock skew between backend and robot; the firmware's own
-    // manual-move timeout stops a stray MOVE within ~1 s anyway.
+
     private static final Duration MOVE_TTL = Duration.ofSeconds(5);
 
-    private final CrudAccess access;
-    private final ServiceValidation validation;
+    private final AccessUtil access;
+    private final RobotService robotService;
     private final MqttPublisher publisher;
     private final Clock clock;
 
     public ResRobotCommandDTO send(long robotId, ReqRobotCommandDTO input, Authentication authentication) {
-        var actor = access.actorFromToken(authentication);
-        access.robot(actor, robotId);
+        var actor = access.getActorFromToken(authentication);
+        var robot = robotService.getById(robotId);
+        access.ownsRobot(actor, robot);
         if (input == null) {
             throw new IllegalArgumentException("Command is required");
         }
-        validation.validate(input);
         var mode = input.getMode();
         if (input.getAction() == RobotCommandAction.START && mode == null) {
             mode = RobotMode.MANUAL;

@@ -8,8 +8,8 @@ import com.ht.robotvacuum.dto.response.ResTokenDTO;
 import com.ht.robotvacuum.mapper.AuthMapper;
 import com.ht.robotvacuum.model.User;
 import com.ht.robotvacuum.security.AuthenticatedUser;
-import com.ht.robotvacuum.security.CurrentUser;
 import com.ht.robotvacuum.security.RefreshTokenService;
+import com.ht.robotvacuum.security.SecurityUtil;
 import com.ht.robotvacuum.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -34,7 +34,7 @@ public class AuthController {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final RefreshTokenService refreshTokenService;
-    private final CurrentUser currentUser;
+    private final SecurityUtil securityUtil;
     private final AuthMapper mapper;
 
     @PostMapping("/auth/register")
@@ -65,14 +65,14 @@ public class AuthController {
 
     @PostMapping("/auth/logout")
     public ResponseEntity<Void> logout(Authentication authentication) {
-        refreshTokenService.logout(currentUser.requireId(authentication));
+        refreshTokenService.logout(securityUtil.getIdFromToken(authentication));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).build();
     }
 
     @GetMapping("/auth/account")
     public ResponseEntity<ResAccountDTO> account(Authentication authentication) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(mapper.toAccount(userService.getById(currentUser.requireId(authentication))));
+                .body(mapper.toAccount(userService.getById(securityUtil.getIdFromToken(authentication))));
     }
 
     private void validatePasswordLength(String password) {

@@ -6,9 +6,9 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Component;
 
 @Component
-public class CurrentUser {
+public class SecurityUtil {
 
-    public long requireId(Authentication authentication) {
+    public long getIdFromToken(Authentication authentication) {
         if (authentication == null || !authentication.isAuthenticated()
                 || !(authentication.getPrincipal() instanceof Jwt jwt)) {
             throw new BadCredentialsException("Authentication required");

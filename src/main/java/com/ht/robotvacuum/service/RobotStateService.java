@@ -5,12 +5,16 @@ import com.ht.robotvacuum.dto.response.RobotTelemetrySnapshot;
 import com.ht.robotvacuum.event.TelemetryUpdatedEvent;
 import com.ht.robotvacuum.exception.ResourceNotFoundException;
 import com.ht.robotvacuum.repository.RobotRepository;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.Assert;
+import org.springframework.validation.annotation.Validated;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -19,46 +23,53 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Service
+@Validated
 @RequiredArgsConstructor
 public class RobotStateService {
 
     private static final Duration TELEMETRY_TIMEOUT = Duration.ofSeconds(30);
     private static final Duration FUTURE_TOLERANCE = Duration.ofSeconds(5);
 
-    private final RobotRepository robots;
+    private final RobotRepository robotRepository;
+    private final RobotService robotService;
     private final ServiceValidation validation;
     private final Clock clock;
-    private final CrudAccess access;
+    private final AccessUtil access;
     private final ApplicationEventPublisher events;
     private final ConcurrentHashMap<Long, RobotTelemetrySnapshot> states = new ConcurrentHashMap<>();
 
-    public void acceptTelemetry(long robotId, MqttTelemetryDTO telemetry) {
-        validation.requirePositiveId(robotId, "Robot id");
-        Assert.notNull(telemetry, "Telemetry is required");
-        validation.validate(telemetry);
+    public void acceptTelemetry(@Positive long robotId, @NotNull @Valid MqttTelemetryDTO telemetry) {
         Instant receivedAt = clock.instant();
         Assert.isTrue(!telemetry.getSentAt().isAfter(receivedAt.plus(FUTURE_TOLERANCE)),
                 "Telemetry timestamp is too far in the future");
-        if (!robots.existsById(robotId)) {
+        if (!robotRepository.existsById(robotId)) {
             throw new ResourceNotFoundException("Robot", robotId);
         }
 
-        RobotTelemetrySnapshot incoming = new RobotTelemetrySnapshot(robotId, telemetry.getBatteryPercent(),
-                telemetry.getStatus(), telemetry.getMode(), telemetry.getSentAt(), receivedAt, false);
-        RobotTelemetrySnapshot latest = states.merge(robotId, incoming,
+        RobotTelemetrySnapshot incoming = new RobotTelemetrySnapshot(
+                robotId,
+                telemetry.getBatteryPercent(),
+                telemetry.getStatus(),
+                telemetry.getMode(),
+                telemetry.getSentAt(),
+                receivedAt,
+                false);
+
+        RobotTelemetrySnapshot latest = states.merge(
+                robotId,
+                incoming,
                 (previous, current) -> current.getSentAt().isAfter(previous.getSentAt()) ? current : previous);
+
         if (latest == incoming) {
             events.publishEvent(new TelemetryUpdatedEvent(incoming));
         }
     }
 
-    /**
-     * Checks that the caller may read this robot's live state. Throws the same exceptions as the
-     * HTTP endpoints: ResourceNotFoundException, BadCredentialsException or AccessDeniedException.
-     */
     @Transactional(readOnly = true)
     public void requireReadAccess(long robotId, Authentication authentication) {
-        access.robot(access.actor(authentication), robotId);
+        var actor = access.getActorFromToken(authentication);
+        var robot = robotService.getById(robotId);
+        access.ownsRobot(actor, robot);
     }
 
     @Transactional(readOnly = true)

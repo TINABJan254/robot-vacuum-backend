@@ -9,7 +9,6 @@ import com.ht.robotvacuum.exception.ResourceNotFoundException;
 import com.ht.robotvacuum.model.Robot;
 import com.ht.robotvacuum.model.Task;
 import com.ht.robotvacuum.model.enums.TaskStatus;
-import com.ht.robotvacuum.repository.RobotRepository;
 import com.ht.robotvacuum.repository.TaskRepository;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -28,9 +27,9 @@ import org.springframework.util.Assert;
 public class TaskService {
 
     private final TaskRepository taskRepository;
-    private final RobotRepository robotRepository;
+    private final RobotService robotService;
     private final ServiceValidation validation;
-    private final CrudAccess access;
+    private final AccessUtil access;
     private final TaskMapper mapper;
 
     @Transactional
@@ -45,8 +44,7 @@ public class TaskService {
                     "Task finish time must not precede its start time");
         }
         long robotId = task.getRobot().getId();
-        validation.requirePositiveId(robotId, "Robot id");
-        Robot robot = requireRobot(robotId);
+        Robot robot = robotService.getById(robotId);
 
         Task created = new Task();
         created.setType(task.getType());
@@ -66,7 +64,7 @@ public class TaskService {
     }
 
     public Page<Task> getByRobotId(@Positive long robotId, @NotNull Pageable pageable) {
-        requireRobot(robotId);
+        robotService.getById(robotId);
         return taskRepository.findByRobotId(robotId, pageable);
     }
 
@@ -83,8 +81,7 @@ public class TaskService {
                     "Task finish time must not precede its start time");
         }
         long robotId = task.getRobot().getId();
-        validation.requirePositiveId(robotId, "Robot id");
-        Robot robot = requireRobot(robotId);
+        Robot robot = robotService.getById(robotId);
 
         existing.setType(task.getType());
         existing.setStartedAt(task.getStartedAt());
@@ -100,36 +97,34 @@ public class TaskService {
     }
 
     public ResGetTaskSummaryDTO getSummary(@Positive Long robotId, Authentication authentication) {
-        var actor = access.actor(authentication);
+        var actor = access.getActorFromToken(authentication);
         if (robotId != null) {
-            access.robot(actor, robotId);
+            Robot robot = robotService.getById(robotId);
+            access.ownsRobot(actor, robot);
         }
         var summary = taskRepository.summarizeRobotTasksByRobotId(robotId);
         return new ResGetTaskSummaryDTO(summary.getCompletedTasks(), summary.getTotalDurationSeconds());
     }
 
     public ResGetTaskDTO getById(@Positive long id, Authentication authentication) {
-        var actor = access.actor(authentication);
+        var actor = access.getActorFromToken(authentication);
         Task existing = this.getById(id);
         access.ownsRobot(actor, existing.getRobot());
         return mapper.toGet(existing);
     }
 
     public ResPageDTO<ResGetTaskDTO> getAll(@NotNull Pageable pageable, Authentication authentication) {
-        var actor = access.actor(authentication);
-        var page = actor.admin() ? this.getAll(pageable) : taskRepository.findByRobotUserId(actor.id(), pageable);
+        var actor = access.getActorFromToken(authentication);
+        var page = actor.isAdmin() ? this.getAll(pageable) : taskRepository.findByRobotUserId(actor.id(), pageable);
         return ResPageDTO.from(page.map(mapper::toGet));
     }
 
     public ResPageDTO<ResGetTaskDTO> getByRobotId(@Positive long robotId, @NotNull Pageable pageable,
                                                 Authentication authentication) {
-        access.robot(access.actor(authentication), robotId);
+        var actor = access.getActorFromToken(authentication);
+        Robot robot = robotService.getById(robotId);
+        access.ownsRobot(actor, robot);
         return ResPageDTO.from(taskRepository.findByRobotId(robotId, pageable).map(mapper::toGet));
-    }
-
-    private Robot requireRobot(long robotId) {
-        return robotRepository.findById(robotId)
-                .orElseThrow(() -> new ResourceNotFoundException("Robot", robotId));
     }
 
     private Task findTask(long id) {

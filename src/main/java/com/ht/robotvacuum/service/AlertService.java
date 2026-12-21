@@ -9,7 +9,6 @@ import com.ht.robotvacuum.exception.ResourceNotFoundException;
 import com.ht.robotvacuum.model.Alert;
 import com.ht.robotvacuum.model.Robot;
 import com.ht.robotvacuum.repository.AlertRepository;
-import com.ht.robotvacuum.repository.RobotRepository;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import org.springframework.util.Assert;
@@ -30,8 +29,8 @@ import org.springframework.validation.annotation.Validated;
 public class AlertService {
 
     private final AlertRepository alertRepository;
-    private final RobotRepository robotRepository;
-    private final CrudAccess access;
+    private final RobotService robotService;
+    private final AccessUtil access;
     private final AlertMapper mapper;
 
     @Transactional
@@ -52,7 +51,7 @@ public class AlertService {
                     "Message exceeds TEXT capacity");
         }
         long robotId = alert.getRobot().getId();
-        Robot robot = requireRobot(robotId);
+        Robot robot = robotService.getById(robotId);
 
         Alert created = new Alert();
         created.setTitle(alert.getTitle());
@@ -71,55 +70,35 @@ public class AlertService {
     }
 
     public Page<Alert> getByRobotId(@Positive long robotId, @NotNull Pageable pageable) {
-        requireRobot(robotId);
+        robotService.getById(robotId);
         return alertRepository.findByRobotId(robotId, pageable);
     }
 
-    @Transactional
-    public Alert update(@NotNull @Valid Alert alert) {
-        Alert existing = getById(alert.getId());
-        if (alert.getMessage() != null) {
-            Assert.isTrue(alert.getMessage().getBytes(StandardCharsets.UTF_8).length <= 65_535,
-                    "Message exceeds TEXT capacity");
-        }
-        long robotId = alert.getRobot().getId();
-        Robot robot = requireRobot(robotId);
-
-        existing.setTitle(alert.getTitle());
-        existing.setMessage(alert.getMessage());
-        existing.setReadAt(alert.getReadAt());
-        existing.setRobot(robot);
-        return existing;
-    }
-
-    @Transactional
-    public void deleteById(@Positive long id) {
-        alertRepository.delete(getById(id));
-    }
-
     public ResGetAlertDTO getById(@Positive long id, Authentication authentication) {
-        var actor = access.actor(authentication);
+        var actor = access.getActorFromToken(authentication);
         Alert existing = getById(id);
         access.ownsRobot(actor, existing.getRobot());
         return mapper.toGet(existing);
     }
 
     public ResPageDTO<ResGetAlertDTO> getAll(@NotNull Pageable pageable, Authentication authentication) {
-        var actor = access.actor(authentication);
-        var page = actor.admin() ? alertRepository.findAll(pageable)
+        var actor = access.getActorFromToken(authentication);
+        var page = actor.isAdmin() ? alertRepository.findAll(pageable)
                 : alertRepository.findByRobotUserId(actor.id(), pageable);
         return ResPageDTO.from(page.map(mapper::toGet));
     }
 
     public ResPageDTO<ResGetAlertDTO> getByRobotId(@Positive long robotId, @NotNull Pageable pageable,
                                                  Authentication authentication) {
-        access.robot(access.actor(authentication), robotId);
+        var actor = access.getActorFromToken(authentication);
+        Robot robot = robotService.getById(robotId);
+        access.ownsRobot(actor, robot);
         return ResPageDTO.from(alertRepository.findByRobotId(robotId, pageable).map(mapper::toGet));
     }
 
     @Transactional
     public ResGetAlertDTO update(@Positive long id, Instant readAt, Authentication authentication) {
-        var actor = access.actor(authentication);
+        var actor = access.getActorFromToken(authentication);
         Alert existing = getById(id);
         access.ownsRobot(actor, existing.getRobot());
         existing.setReadAt(readAt);
@@ -128,15 +107,10 @@ public class AlertService {
 
     @Transactional
     public void deleteById(@Positive long id, Authentication authentication) {
-        var actor = access.actor(authentication);
+        var actor = access.getActorFromToken(authentication);
         Alert existing = getById(id);
         access.ownsRobot(actor, existing.getRobot());
         alertRepository.delete(existing);
-    }
-
-    private Robot requireRobot(long robotId) {
-        return robotRepository.findById(robotId)
-                .orElseThrow(() -> new ResourceNotFoundException("Robot", robotId));
     }
 
 }

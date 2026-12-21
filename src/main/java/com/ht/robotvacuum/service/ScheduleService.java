@@ -2,7 +2,6 @@ package com.ht.robotvacuum.service;
 
 import com.ht.robotvacuum.dto.response.ResGetScheduleDTO;
 import com.ht.robotvacuum.dto.response.ResPageDTO;
-import com.ht.robotvacuum.exception.DuplicateResourceException;
 import com.ht.robotvacuum.exception.ResourceNotFoundException;
 import com.ht.robotvacuum.mapper.ScheduleMapper;
 import com.ht.robotvacuum.model.Schedule;
@@ -19,7 +18,6 @@ import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
-import java.util.HashSet;
 import java.util.List;
 
 @Service
@@ -30,24 +28,18 @@ public class ScheduleService {
 
     private final ScheduleRepository scheduleRepository;
     private final RepeatScheduleService repeatService;
-    private final CrudAccess access;
+    private final RobotService robotService;
+    private final AccessUtil access;
     private final ServiceValidation validation;
     private final ScheduleMapper mapper;
 
     @Transactional
     public ResGetScheduleDTO create(@Positive long robotId, @NotNull LocalTime time, boolean enabled,
                                     @NotNull List<Integer> daysOfWeek, Authentication authentication) {
-        var actor = access.actor(authentication);
+        var actor = access.getActorFromToken(authentication);
         Assert.notNull(time, "Schedule time is required");
-        Assert.notNull(daysOfWeek, "Days of week are required");
-        var selected = new HashSet<Integer>();
-        for (Integer day : daysOfWeek) {
-            Assert.isTrue(day != null && day >= 1 && day <= 7, "Day of week must be between 1 and 7");
-            if (!selected.add(day)) {
-                throw new DuplicateResourceException("A schedule cannot repeat the same day twice");
-            }
-        }
-        var robot = access.lockRobot(actor, robotId);
+        var robot = robotService.getLockedById(robotId);
+        access.ownsRobot(actor, robot);
         Schedule schedule = new Schedule();
         schedule.setTime(time.truncatedTo(ChronoUnit.MINUTES));
         schedule.setEnabled(enabled);
@@ -61,20 +53,12 @@ public class ScheduleService {
     @Transactional
     public ResGetScheduleDTO update(@Positive long id, LocalTime time, Boolean enabled,
                                     List<Integer> daysOfWeek, Authentication authentication) {
-        var actor = access.actor(authentication);
+        var actor = access.getActorFromToken(authentication);
         Schedule schedule = lock(id);
-        access.lockRobot(actor, schedule.getRobot().getId());
+        var robot = robotService.getLockedById(schedule.getRobot().getId());
+        access.ownsRobot(actor, robot);
         Assert.isTrue(time != null || enabled != null || daysOfWeek != null,
                 "At least one schedule field is required");
-        if (daysOfWeek != null) {
-            var selected = new HashSet<Integer>();
-            for (Integer day : daysOfWeek) {
-                Assert.isTrue(day != null && day >= 1 && day <= 7, "Day of week must be between 1 and 7");
-                if (!selected.add(day)) {
-                    throw new DuplicateResourceException("A schedule cannot repeat the same day twice");
-                }
-            }
-        }
         if (time != null) {
             schedule.setTime(time.truncatedTo(ChronoUnit.MINUTES));
         }
@@ -88,7 +72,7 @@ public class ScheduleService {
     }
 
     public ResGetScheduleDTO getById(@Positive long id, Authentication authentication) {
-        var actor = access.actor(authentication);
+        var actor = access.getActorFromToken(authentication);
         Schedule schedule = scheduleRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule", id));
         access.ownsRobot(actor, schedule.getRobot());
@@ -96,23 +80,26 @@ public class ScheduleService {
     }
 
     public ResPageDTO<ResGetScheduleDTO> getAll(@NotNull Pageable pageable, Authentication authentication) {
-        var actor = access.actor(authentication);
-        var page = actor.admin() ? scheduleRepository.findAll(pageable)
+        var actor = access.getActorFromToken(authentication);
+        var page = actor.isAdmin() ? scheduleRepository.findAll(pageable)
                 : scheduleRepository.findByRobotUserId(actor.id(), pageable);
         return ResPageDTO.from(page.map(mapper::toGet));
     }
 
     public ResPageDTO<ResGetScheduleDTO> getByRobotId(@Positive long robotId, @NotNull Pageable pageable,
                                                     Authentication authentication) {
-        access.robot(access.actor(authentication), robotId);
+        var actor = access.getActorFromToken(authentication);
+        var robot = robotService.getById(robotId);
+        access.ownsRobot(actor, robot);
         return ResPageDTO.from(scheduleRepository.findByRobotId(robotId, pageable).map(mapper::toGet));
     }
 
     @Transactional
     public void deleteById(@Positive long id, Authentication authentication) {
-        var actor = access.actor(authentication);
+        var actor = access.getActorFromToken(authentication);
         Schedule schedule = lock(id);
-        access.lockRobot(actor, schedule.getRobot().getId());
+        var robot = robotService.getLockedById(schedule.getRobot().getId());
+        access.ownsRobot(actor, robot);
         repeatService.deleteByScheduleId(id);
         scheduleRepository.delete(schedule);
     }

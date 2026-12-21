@@ -37,19 +37,26 @@ public class RobotService {
     private final AlertRepository alertRepository;
     private final ScheduleRepository scheduleRepository;
     private final ServiceValidation validation;
-    private final CrudAccess access;
+    private final AccessUtil access;
     private final RobotMapper mapper;
 
     @Transactional
     public ResCreateRobotDTO create(@NotNull Robot robot, Authentication authentication) {
-        var actor = access.actor(authentication);
-        access.admin(actor);
+        var actor = access.getActorFromToken(authentication);
+        access.requireAdmin(actor);
 
         return mapper.toCreate(robotRepository.save(robot));
     }
 
     public Robot getById(@Positive long id) {
         return findRobot(id);
+    }
+
+    @Transactional
+    public Robot getLockedById(long id) {
+        validation.requirePositiveId(id, "Robot id");
+        return robotRepository.findLockedById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Robot", id));
     }
 
     public Page<Robot> getAll(@NotNull Pageable pageable) {
@@ -64,34 +71,10 @@ public class RobotService {
     }
 
     @Transactional
-    public Robot update(@NotNull Robot robot) {
-        validation.requirePositiveId(robot.getId(), "Robot id");
-        Robot existing = findRobot(robot.getId());
-        Robot candidate = prepareValues(robot);
-        if (robotRepository.existsByPairCodeAndIdNot(candidate.getPairCode(), existing.getId())) {
-            throw new DuplicateResourceException("Pair code is already in use");
-        }
-        existing.setName(candidate.getName());
-        existing.setPairCode(candidate.getPairCode());
-        existing.setUser(candidate.getUser());
-        return robotRepository.save(existing);
-    }
-
-    @Transactional
-    public void deleteById(@Positive long id) {
-        Robot robot = findRobot(id);
-        if (taskRepository.existsByRobotId(id) || alertRepository.existsByRobotId(id)
-                || scheduleRepository.existsByRobotId(id)) {
-            throw new ResourceInUseException("Cannot delete a robot that still has tasks, alerts or schedules");
-        }
-        robotRepository.delete(robot);
-    }
-
-    @Transactional
     public ResGetRobotDTO pair(@NotNull ReqPairRobotDTO input, Authentication authentication) {
-        var actor = access.actor(authentication);
-        validation.validate(input);
-        User owner = access.user(actor, actor.id());
+        var actor = access.getActorFromToken(authentication);
+        User owner = userRepository.findById(actor.id())
+                .orElseThrow(() -> new ResourceNotFoundException("User", actor.id()));
 
         Robot robot = robotRepository.findLockedById(input.getRobotId())
                 .orElseThrow(RobotPairingException::new);
@@ -107,23 +90,28 @@ public class RobotService {
 
     @Transactional
     public ResGetRobotDTO unpair(@Positive long id, Authentication authentication) {
-        Robot robot = access.lockRobot(access.actor(authentication), id);
+        var actor = access.getActorFromToken(authentication);
+        Robot robot = getLockedById(id);
+        access.ownsRobot(actor, robot);
         robot.setUser(null);
         return mapper.toGet(robot);
     }
 
     public ResGetRobotDTO getById(@Positive long id, Authentication authentication) {
-        return mapper.toGet(access.robot(access.actor(authentication), id));
+        var actor = access.getActorFromToken(authentication);
+        Robot robot = this.getById(id);
+        access.ownsRobot(actor, robot);
+        return mapper.toGet(robot);
     }
 
     public ResPageDTO<ResGetRobotDTO> getAll(@NotNull Pageable pageable, String query,
                                             Authentication authentication) {
-        var actor = access.actor(authentication);
+        var actor = access.getActorFromToken(authentication);
         Page<Robot> page;
         if (query != null && !query.isBlank()) {
-            access.admin(actor);
+            access.requireAdmin(actor);
             page = searchByNameOrId(query.strip(), pageable);
-        } else if (actor.admin()) {
+        } else if (actor.isAdmin()) {
             page = this.getAll(pageable);
         } else {
             page = this.getByUserId(actor.id(), pageable);
@@ -133,26 +121,52 @@ public class RobotService {
 
     @Transactional
     public ResUpdateRobotDTO update(@NotNull Robot input, Authentication authentication) {
-        var actor = access.actor(authentication);
-        Robot existing = access.lockRobot(actor, input.getId());
-        if (!actor.admin() && ((input.getPairCode() != null
-                && !input.getPairCode().equals(existing.getPairCode()))
-                || (input.getUser() != null && input.getUser().getId() != actor.id()))) {
+        var actor = access.getActorFromToken(authentication);
+        Robot existing = getLockedById(input.getId());
+        access.ownsRobot(actor, existing);
+
+        String pairCode = input.getPairCode();
+        User owner = input.getUser();
+        User currentOwner = existing.getUser();
+        boolean pairCodeChanged = pairCode != null && !pairCode.equals(existing.getPairCode());
+        boolean ownerChanged = owner != null
+                && (currentOwner == null || owner.getId() != currentOwner.getId());
+
+        if (!actor.isAdmin() && (pairCodeChanged || ownerChanged)) {
             throw new AccessDeniedException("Only an administrator can change the pairing code or owner");
         }
-        Robot candidate = new Robot();
-        candidate.setId(existing.getId());
-        candidate.setName(input.getName());
-        candidate.setPairCode(actor.admin() && input.getPairCode() != null
-                ? input.getPairCode() : existing.getPairCode());
-        candidate.setUser(actor.admin() && input.getUser() != null ? input.getUser() : existing.getUser());
-        return mapper.toUpdate(this.update(candidate));
+
+        if (ownerChanged) {
+            long userId = owner.getId();
+            validation.requirePositiveId(userId, "User id");
+            owner = userRepository.findById(userId)
+                    .orElseThrow(() -> new ResourceNotFoundException("User", userId));
+        }
+        if (pairCodeChanged && robotRepository.existsByPairCodeAndIdNot(pairCode, existing.getId())) {
+            throw new DuplicateResourceException("Pair code is already in use");
+        }
+
+        existing.setName(input.getName());
+        if (pairCodeChanged) {
+            existing.setPairCode(pairCode);
+        }
+        if (ownerChanged) {
+            existing.setUser(owner);
+        }
+        validation.validate(existing);
+        return mapper.toUpdate(robotRepository.save(existing));
     }
 
     @Transactional
     public void deleteById(@Positive long id, Authentication authentication) {
-        access.lockRobot(access.actor(authentication), id);
-        this.deleteById(id);
+        var actor = access.getActorFromToken(authentication);
+        Robot robot = getLockedById(id);
+        access.ownsRobot(actor, robot);
+        if (taskRepository.existsByRobotId(id) || alertRepository.existsByRobotId(id)
+                || scheduleRepository.existsByRobotId(id)) {
+            throw new ResourceInUseException("Cannot delete a robot that still has tasks, alerts or schedules");
+        }
+        robotRepository.delete(robot);
     }
 
     private Page<Robot> searchByNameOrId(String keyword, Pageable pageable) {
@@ -163,22 +177,6 @@ public class RobotService {
             return robotRepository.findByNameContainingIgnoreCase(keyword, pageable);
         }
         return robotRepository.findByIdOrNameContainingIgnoreCase(id, keyword, pageable);
-    }
-
-    private Robot prepareValues(Robot input) {
-        Robot candidate = new Robot();
-        candidate.setName(input.getName());
-        candidate.setPairCode(input.getPairCode());
-        candidate.setUser(input.getUser());
-        validation.validate(candidate);
-        if (candidate.getUser() != null) {
-            long userId = candidate.getUser().getId();
-            validation.requirePositiveId(userId, "User id");
-            User user = userRepository.findById(userId)
-                    .orElseThrow(() -> new ResourceNotFoundException("User", userId));
-            candidate.setUser(user);
-        }
-        return candidate;
     }
 
     private Robot findRobot(long id) {

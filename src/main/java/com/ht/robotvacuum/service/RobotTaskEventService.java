@@ -26,18 +26,22 @@ public class RobotTaskEventService {
         validation.requirePositiveId(robotId, "Robot id");
         Assert.notNull(event, "Task event is required");
         validation.validate(event);
+
         Assert.isTrue(event.status() == TaskStatus.COMPLETED, "Only completion events are supported");
         Assert.isTrue(!event.finishedAt().isAfter(clock.instant().plusSeconds(5)),
                 "Task finish time is too far in the future");
+
         robots.findLockedById(robotId).orElseThrow(() -> new ResourceNotFoundException("Robot", robotId));
         var task = tasks.findById(event.taskId())
                 .orElseThrow(() -> new ResourceNotFoundException("Task", event.taskId()));
         Assert.isTrue(task.getRobot().getId() == robotId, "Task does not belong to this robot");
         Assert.isTrue(!event.finishedAt().isBefore(task.getStartedAt()),
                 "Task finish time must not precede its start time");
+
         if (task.getStatus() == TaskStatus.COMPLETED) {
-            return; // MQTT QoS 1 redelivery must not overwrite an already completed task.
+            return;
         }
+
         task.setFinishedAt(event.finishedAt());
         task.setStatus(TaskStatus.COMPLETED);
     }
