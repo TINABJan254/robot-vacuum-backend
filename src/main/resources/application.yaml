@@ -21,8 +21,8 @@ app:
       base64-secret: YHWRmO99u9zpJLr+hapIHKbmhHjsJlgFINzoryeVAnT92XySe7CDR+BP1WvRhrmLPfrWLABkW+FdRcLN75AGYA==
       issuer: robot-vacuum-backend
       audience: robot-vacuum-api
-      access-token-ttl-seconds: 900
-      refresh-token-ttl-seconds: 604800
+      access-token-ttl-seconds: 2592000
+      refresh-token-ttl-seconds: 7776000
 
   mqtt:
     broker-url: tcp://localhost:1883

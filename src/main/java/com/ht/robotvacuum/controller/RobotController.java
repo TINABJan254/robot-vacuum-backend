@@ -65,7 +65,7 @@ public class RobotController {
             @RequestParam MultiValueMap<String, String> query, Authentication authentication) {
         var pageable = CrudPageRequest.of(page, size,
                 query.getOrDefault("sort", List.of("id,asc")).toArray(String[]::new), SORT_FIELDS);
-        return ResponseEntity.ok(service.getAll(pageable, authentication));
+        return ResponseEntity.ok(service.getAll(pageable, query.getFirst("q"), authentication));
     }
 
     @PutMapping("/robots/{id}")

@@ -1,6 +1,7 @@
 package com.ht.robotvacuum.controller;
 
 import com.ht.robotvacuum.dto.response.ResGetTaskDTO;
+import com.ht.robotvacuum.dto.response.ResGetTaskSummaryDTO;
 import com.ht.robotvacuum.dto.response.ResPageDTO;
 import com.ht.robotvacuum.service.TaskService;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,12 @@ public class TaskController {
 
     private static final Set<String> SORT_FIELDS = Set.of("id", "startedAt", "finishedAt", "status");
     private final TaskService service;
+
+    @GetMapping("/tasks/summary")
+    public ResponseEntity<ResGetTaskSummaryDTO> getSummary(
+            @RequestParam(required = false) Long robotId, Authentication authentication) {
+        return ResponseEntity.ok(service.getSummary(robotId, authentication));
+    }
 
     @GetMapping("/tasks/{id}")
     public ResponseEntity<ResGetTaskDTO> getById(@PathVariable long id, Authentication authentication) {

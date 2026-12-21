@@ -48,7 +48,12 @@ public class UserController {
             @RequestParam MultiValueMap<String, String> query, Authentication authentication) {
         var pageable = CrudPageRequest.of(page, size,
                 query.getOrDefault("sort", List.of("id,asc")).toArray(String[]::new), SORT_FIELDS);
-        return ResponseEntity.ok(service.getAll(pageable, authentication));
+        return ResponseEntity.ok(service.getAll(pageable, query.getFirst("q"), authentication));
+    }
+
+    @GetMapping("/admin/summary")
+    public ResponseEntity<ResGetAdminSummaryDTO> getAdminSummary(Authentication authentication) {
+        return ResponseEntity.ok(service.getAdminSummary(authentication));
     }
 
     @PutMapping("/users/{id}")

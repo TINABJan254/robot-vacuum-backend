@@ -12,8 +12,6 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
-import java.util.Arrays;
-
 @Component
 @RequiredArgsConstructor
 class CrudAccess {
@@ -51,7 +49,7 @@ class CrudAccess {
         }
     }
 
-    void ownsUser(Actor actor, long userId) {
+    private void ownsUser(Actor actor, long userId) {
         validation.requirePositiveId(userId, "User id");
         if (!actor.admin() && actor.id() != userId) {
             throw new ResourceNotFoundException("User", userId);
@@ -81,13 +79,11 @@ class CrudAccess {
         }
     }
 
-
-    void lockRobots(Actor actor, long... ids) {
-        Arrays.stream(ids).distinct().sorted().forEach(id -> {
-            validation.requirePositiveId(id, "Id");
-            Robot robot = robots.findLockedById(id)
-                    .orElseThrow(() -> new ResourceNotFoundException("Robot", id));
-            ownsRobot(actor, robot);
-        });
+    Robot lockRobot(Actor actor, long id) {
+        validation.requirePositiveId(id, "Id");
+        Robot robot = robots.findLockedById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Robot", id));
+        ownsRobot(actor, robot);
+        return robot;
     }
 }

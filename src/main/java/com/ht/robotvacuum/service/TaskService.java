@@ -1,6 +1,7 @@
 package com.ht.robotvacuum.service;
 
 import com.ht.robotvacuum.dto.response.ResGetTaskDTO;
+import com.ht.robotvacuum.dto.response.ResGetTaskSummaryDTO;
 import com.ht.robotvacuum.dto.response.ResPageDTO;
 import com.ht.robotvacuum.mapper.TaskMapper;
 import org.springframework.security.core.Authentication;
@@ -48,6 +49,7 @@ public class TaskService {
         Robot robot = requireRobot(robotId);
 
         Task created = new Task();
+        created.setType(task.getType());
         created.setStartedAt(task.getStartedAt());
         created.setFinishedAt(task.getFinishedAt());
         created.setStatus(task.getStatus());
@@ -84,6 +86,7 @@ public class TaskService {
         validation.requirePositiveId(robotId, "Robot id");
         Robot robot = requireRobot(robotId);
 
+        existing.setType(task.getType());
         existing.setStartedAt(task.getStartedAt());
         existing.setFinishedAt(task.getFinishedAt());
         existing.setStatus(task.getStatus());
@@ -96,7 +99,15 @@ public class TaskService {
         taskRepository.delete(findTask(id));
     }
 
-    // HTTP reads keep authorization and DTO mapping in the same read-only transaction.
+    public ResGetTaskSummaryDTO getSummary(@Positive Long robotId, Authentication authentication) {
+        var actor = access.actor(authentication);
+        if (robotId != null) {
+            access.robot(actor, robotId);
+        }
+        var summary = taskRepository.summarizeRobotTasksByRobotId(robotId);
+        return new ResGetTaskSummaryDTO(summary.getCompletedTasks(), summary.getTotalDurationSeconds());
+    }
+
     public ResGetTaskDTO getById(@Positive long id, Authentication authentication) {
         var actor = access.actor(authentication);
         Task existing = this.getById(id);

@@ -2,6 +2,8 @@ package com.ht.robotvacuum.service;
 
 import com.ht.robotvacuum.dto.response.*;
 import com.ht.robotvacuum.dto.request.ReqPairRobotDTO;
+import com.ht.robotvacuum.event.RobotAccessChangedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import com.ht.robotvacuum.exception.RobotPairingException;
 import com.ht.robotvacuum.mapper.RobotMapper;
 import org.springframework.security.core.Authentication;
@@ -39,6 +41,7 @@ public class RobotService {
     private final ServiceValidation validation;
     private final CrudAccess access;
     private final RobotMapper mapper;
+    private final ApplicationEventPublisher events;
 
     @Transactional
     public ResCreateRobotDTO create(@NotNull Robot robot, Authentication authentication) {
@@ -107,9 +110,9 @@ public class RobotService {
 
     @Transactional
     public ResGetRobotDTO unpair(@Positive long id, Authentication authentication) {
-        access.lockRobots(access.actor(authentication), id);
-        Robot robot = findRobot(id);
+        Robot robot = access.lockRobot(access.actor(authentication), id);
         robot.setUser(null);
+        events.publishEvent(new RobotAccessChangedEvent(id));
         return mapper.toGet(robot);
     }
 
@@ -117,17 +120,25 @@ public class RobotService {
         return mapper.toGet(access.robot(access.actor(authentication), id));
     }
 
-    public ResPageDTO<ResGetRobotDTO> getAll(@NotNull Pageable pageable, Authentication authentication) {
+    public ResPageDTO<ResGetRobotDTO> getAll(@NotNull Pageable pageable, String query,
+                                            Authentication authentication) {
         var actor = access.actor(authentication);
-        var page = actor.admin() ? this.getAll(pageable) : this.getByUserId(actor.id(), pageable);
+        Page<Robot> page;
+        if (query != null && !query.isBlank()) {
+            access.admin(actor);
+            page = searchByNameOrId(query.strip(), pageable);
+        } else if (actor.admin()) {
+            page = this.getAll(pageable);
+        } else {
+            page = this.getByUserId(actor.id(), pageable);
+        }
         return ResPageDTO.from(page.map(mapper::toGet));
     }
 
     @Transactional
     public ResUpdateRobotDTO update(@NotNull Robot input, Authentication authentication) {
         var actor = access.actor(authentication);
-        access.lockRobots(actor, input.getId());
-        Robot existing = findRobot(input.getId());
+        Robot existing = access.lockRobot(actor, input.getId());
         if (!actor.admin() && ((input.getPairCode() != null
                 && !input.getPairCode().equals(existing.getPairCode()))
                 || (input.getUser() != null && input.getUser().getId() != actor.id()))) {
@@ -139,13 +150,29 @@ public class RobotService {
         candidate.setPairCode(actor.admin() && input.getPairCode() != null
                 ? input.getPairCode() : existing.getPairCode());
         candidate.setUser(actor.admin() && input.getUser() != null ? input.getUser() : existing.getUser());
+        Long ownerBefore = existing.getUser() == null ? null : existing.getUser().getId();
+        Long ownerAfter = candidate.getUser() == null ? null : candidate.getUser().getId();
+        if (!java.util.Objects.equals(ownerBefore, ownerAfter)) {
+            events.publishEvent(new RobotAccessChangedEvent(existing.getId()));
+        }
         return mapper.toUpdate(this.update(candidate));
     }
 
     @Transactional
     public void deleteById(@Positive long id, Authentication authentication) {
-        access.lockRobots(access.actor(authentication), id);
+        access.lockRobot(access.actor(authentication), id);
         this.deleteById(id);
+        events.publishEvent(new RobotAccessChangedEvent(id));
+    }
+
+    private Page<Robot> searchByNameOrId(String keyword, Pageable pageable) {
+        long id;
+        try {
+            id = Long.parseLong(keyword);
+        } catch (NumberFormatException ignored) {
+            return robotRepository.findByNameContainingIgnoreCase(keyword, pageable);
+        }
+        return robotRepository.findByIdOrNameContainingIgnoreCase(id, keyword, pageable);
     }
 
     private Robot prepareValues(Robot input) {
