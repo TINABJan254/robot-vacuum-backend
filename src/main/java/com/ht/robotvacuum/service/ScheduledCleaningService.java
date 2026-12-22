@@ -32,7 +32,7 @@ public class ScheduledCleaningService {
     @Transactional
     public boolean execute(Schedule schedule) {
         long scheduleId = schedule.getId();
-        var robot = robotRepository.findById(schedule.getRobot().getId()).orElse(null);
+        var robot = robotRepository.findLockedById(schedule.getRobot().getId()).orElse(null);
         var now = clock.instant();
         if (robot == null || robot.getUser() == null) {
             return false;
