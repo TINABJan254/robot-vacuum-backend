@@ -39,8 +39,12 @@ public class RobotCommandService {
             mode = RobotMode.MANUAL;
         }
         var issuedAt = clock.instant();
-        var command = new MqttCommandDTO(UUID.randomUUID(), input.getAction(), mode,
-                input.getDirection(), issuedAt,
+        var command = new MqttCommandDTO(
+                UUID.randomUUID(),
+                input.getAction(),
+                mode,
+                input.getDirection(),
+                issuedAt,
                 issuedAt.plus(input.getAction() == RobotCommandAction.MOVE ? MOVE_TTL : COMMAND_TTL));
 
         publisher.publishCommand(robotId, command);

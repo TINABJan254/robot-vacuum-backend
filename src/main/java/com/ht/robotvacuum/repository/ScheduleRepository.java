@@ -16,13 +16,14 @@ import java.time.LocalTime;
 public interface ScheduleRepository extends JpaRepository<Schedule, Long> {
 
     @Query("""
-            select s.id from Schedule s
+            select s from Schedule s
+            join fetch s.robot
             where s.enabled = true and s.time = :time
               and exists (select r.id from RepeatSchedule r
                           where r.schedule = s and r.dayOfWeek = :dayOfWeek)
             order by s.id
             """)
-    List<Long> findDueIds(@Param("time") LocalTime time, @Param("dayOfWeek") int dayOfWeek);
+    List<Schedule> findDueSchedules(@Param("time") LocalTime time, @Param("dayOfWeek") int dayOfWeek);
 
     Page<Schedule> findByRobotId(long robotId, Pageable pageable);
 

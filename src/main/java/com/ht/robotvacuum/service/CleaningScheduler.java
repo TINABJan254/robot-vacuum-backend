@@ -1,5 +1,6 @@
 package com.ht.robotvacuum.service;
 
+import com.ht.robotvacuum.model.Schedule;
 import com.ht.robotvacuum.repository.ScheduleRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,8 +21,8 @@ public class CleaningScheduler {
 
     static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
-    private final ScheduleRepository schedules;
-    private final ScheduledCleaningService cleaning;
+    private final ScheduleRepository scheduleRepository;
+    private final ScheduledCleaningService cleaningService;
     private final Clock clock;
     private ZonedDateTime lastCheckedMinute;
 
@@ -31,13 +32,15 @@ public class CleaningScheduler {
         if (minute.equals(lastCheckedMinute)) {
             return;
         }
+
         lastCheckedMinute = minute;
-        for (long id : schedules.findDueIds(minute.toLocalTime(), minute.getDayOfWeek().getValue())) {
+
+        for (Schedule schedule : scheduleRepository.findDueSchedules(
+                minute.toLocalTime(), minute.getDayOfWeek().getValue())) {
             try {
-                cleaning.execute(id, minute);
+                cleaningService.execute(schedule);
             } catch (RuntimeException ex) {
-                // Failure of one robot must not prevent other due schedules from being processed.
-                log.warn("Scheduled cleaning failed (scheduleId={}, type={})", id, ex.getClass().getSimpleName());
+                log.warn("Scheduled cleaning failed (scheduleId={}, type={})", schedule.getId(), ex.getClass().getSimpleName());
             }
         }
     }
