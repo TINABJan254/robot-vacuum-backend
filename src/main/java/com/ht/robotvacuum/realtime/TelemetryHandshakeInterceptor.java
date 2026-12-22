@@ -18,11 +18,6 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Authorizes the WebSocket upgrade for {@code /api/v1/robots/{id}/telemetry/ws}.
- * The JWT itself was already validated by the security filter chain (Authorization header on the
- * handshake request); here we check robot ownership exactly like {@code GET /robots/{id}/telemetry}.
- */
 @Component
 @RequiredArgsConstructor
 public class TelemetryHandshakeInterceptor implements HandshakeInterceptor {
@@ -41,6 +36,7 @@ public class TelemetryHandshakeInterceptor implements HandshakeInterceptor {
         if (!match.matches()) {
             return reject(response, HttpStatus.NOT_FOUND);
         }
+
         if (!(request.getPrincipal() instanceof JwtAuthenticationToken authentication)) {
             return reject(response, HttpStatus.UNAUTHORIZED);
         }

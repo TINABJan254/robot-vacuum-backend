@@ -57,6 +57,7 @@ public class MqttProperties {
         }
     }
 
+    //tao topic rieng cho tung robot
     public String robotTopic(String robotId, String suffix) {
         return topicPrefix + "/robots/" + robotId + "/" + suffix;
     }

@@ -20,8 +20,7 @@ public class WebSocketConfig implements WebSocketConfigurer {
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-        // Default origin policy (same-origin only) is kept: native apps send no Origin header and are
-        // accepted, while cross-site browser pages are rejected (no cross-site WebSocket hijacking).
+
         registry.addHandler(telemetryHandler, TELEMETRY_PATH)
                 .addInterceptors(telemetryHandshake);
     }

@@ -48,11 +48,11 @@ public class TelemetryWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
-        Long robotId = robotId(session);
-        if (robotId == null) {
+        if (!(session.getAttributes().get(TelemetryHandshakeInterceptor.ROBOT_ID) instanceof Long robotId)) {
             closeQuietly(session, CloseStatus.POLICY_VIOLATION);
             return;
         }
+
         sessionsByRobot.compute(robotId, (id, sessions) -> {
             if (sessions == null) {
                 sessions = new ConcurrentHashMap<>();
@@ -60,13 +60,13 @@ public class TelemetryWebSocketHandler extends TextWebSocketHandler {
             sessions.put(session.getId(), session);
             return sessions;
         });
+
         enqueueTelemetry(List.of(session), robotId, states.getLatest(robotId).orElse(null));
     }
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        Long robotId = robotId(session);
-        if (robotId == null) {
+        if (!(session.getAttributes().get(TelemetryHandshakeInterceptor.ROBOT_ID) instanceof Long robotId)) {
             return;
         }
         sessionsByRobot.computeIfPresent(robotId, (id, sessions) -> {
@@ -91,12 +91,12 @@ public class TelemetryWebSocketHandler extends TextWebSocketHandler {
         long robotId = snapshot.getRobotId();
         staleNotified.remove(robotId);
         Map<String, WebSocketSession> sessions = sessionsByRobot.get(robotId);
+
         if (sessions != null) {
             enqueueTelemetry(sessions.values(), robotId, snapshot);
         }
     }
 
-    /** Closes connections whose access token expired and pushes the online -> offline (stale) transition. */
     @Scheduled(fixedDelay = 5_000)
     public void sweep() {
         Instant now = clock.instant();
@@ -124,11 +124,15 @@ public class TelemetryWebSocketHandler extends TextWebSocketHandler {
                                   RobotTelemetrySnapshot snapshot) {
         TextMessage message;
         try {
-            message = new TextMessage(mapper.writeValueAsString(new TelemetryMessage("telemetry", robotId, snapshot)));
+            TelemetryMessage data = new TelemetryMessage("telemetry", robotId, snapshot);
+            String json = mapper.writeValueAsString(data);
+            message = new TextMessage(json);
+
         } catch (JacksonException ex) {
             log.warn("Could not serialize telemetry for robot {}", robotId);
             return;
         }
+
         for (WebSocketSession session : sessions) {
             sender.execute(() -> send(session, message));
         }
@@ -138,8 +142,10 @@ public class TelemetryWebSocketHandler extends TextWebSocketHandler {
         if (!session.isOpen()) {
             return;
         }
+
         try {
             session.sendMessage(message);
+
         } catch (IOException | RuntimeException ex) {
             log.debug("Telemetry WebSocket send failed ({})", ex.getClass().getSimpleName());
             closeQuietly(session, CloseStatus.SESSION_NOT_RELIABLE);
@@ -147,10 +153,6 @@ public class TelemetryWebSocketHandler extends TextWebSocketHandler {
     }
 
     private record TelemetryMessage(String type, long robotId, RobotTelemetrySnapshot data) {
-    }
-
-    private static Long robotId(WebSocketSession session) {
-        return session.getAttributes().get(TelemetryHandshakeInterceptor.ROBOT_ID) instanceof Long id ? id : null;
     }
 
     private static void closeQuietly(WebSocketSession session, CloseStatus status) {

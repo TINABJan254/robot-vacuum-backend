@@ -33,8 +33,11 @@ public class MqttPublisher {
 
     public void publishCommand(long robotId, MqttCommandDTO command) {
 
-        if (robotId <= 0 || command == null || command.commandId() == null || command.action() == null
-                || command.issuedAt() == null || command.expiresAt() == null
+        if (robotId <= 0 || command == null
+                || command.commandId() == null
+                || command.action() == null
+                || command.issuedAt() == null
+                || command.expiresAt() == null
                 || !command.expiresAt().isAfter(command.issuedAt())) {
             throw new IllegalArgumentException("Invalid robot command");
         }
@@ -46,6 +49,8 @@ public class MqttPublisher {
         }
 
         String payload = objectMapper.writeValueAsString(command);
+
+        //thoi gian hien tai > thoi gian het han => khong gui lenh nua
         if (!clock.instant().isBefore(command.expiresAt())) {
             throw new MqttUnavailableException();
         }
@@ -60,7 +65,7 @@ public class MqttPublisher {
                 throw new MqttUnavailableException();
             }
         } catch (MessagingException ex) {
-            // Keep broker/payload details out of the HTTP error response. A failed send may be ambiguous.
+
             throw new MqttUnavailableException(ex);
         }
     }

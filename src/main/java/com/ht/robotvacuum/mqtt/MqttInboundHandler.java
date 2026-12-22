@@ -40,7 +40,7 @@ public class MqttInboundHandler implements MessageHandler {
         this.alerts = alerts;
         this.robotTopic = Pattern.compile(Pattern.quote(properties.getTopicPrefix() + "/robots/")
                 + "([1-9][0-9]*)/(telemetry|availability|acknowledgements|alerts|task-events)");
-        // Keep MQTT parsing strict without changing the shared HTTP mapper.
+
         var strictMapper = mapper.rebuild()
                 .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
                 .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
@@ -59,6 +59,7 @@ public class MqttInboundHandler implements MessageHandler {
             if (!(topic instanceof String name)) {
                 throw new IllegalArgumentException("Missing topic");
             }
+
             var match = robotTopic.matcher(name);
             if (!match.matches()) {
                 throw new IllegalArgumentException("Invalid robot topic");
@@ -75,9 +76,11 @@ public class MqttInboundHandler implements MessageHandler {
                 log.debug("MQTT event is not implemented yet (robotId={}, type={})", robotId, match.group(2));
                 return;
             }
+
             if (Boolean.TRUE.equals(message.getHeaders().get(MqttHeaders.RECEIVED_RETAINED))) {
                 throw new IllegalArgumentException("Robot events must not be retained");
             }
+
             Object event;
             if (message.getPayload() instanceof String json) {
                 event = reader.readValue(json);
@@ -86,6 +89,7 @@ public class MqttInboundHandler implements MessageHandler {
             } else {
                 throw new IllegalArgumentException("Invalid payload type");
             }
+
             if (type.equals("telemetry")) {
                 states.acceptTelemetry(robotId, (MqttTelemetryDTO) event);
             } else if (type.equals("alerts")) {
@@ -93,6 +97,7 @@ public class MqttInboundHandler implements MessageHandler {
             } else {
                 tasks.accept(robotId, (MqttTaskEventDTO) event);
             }
+
         } catch (JacksonException | ConstraintViolationException | IllegalArgumentException
                  | ResourceNotFoundException ex) {
 

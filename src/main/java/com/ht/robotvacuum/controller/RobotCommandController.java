@@ -14,13 +14,13 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class RobotCommandController {
 
-    private final RobotCommandService robotCommandServiceservice;
+    private final RobotCommandService robotCommandService;
 
     @PostMapping("/robots/{id}/commands")
     public ResponseEntity<ResRobotCommandDTO> send(@PathVariable long id,
             @Valid @RequestBody ReqRobotCommandDTO input, Authentication authentication) {
 
         return ResponseEntity.accepted().header("Cache-Control", "no-store")
-                .body(robotCommandServiceservice.send(id, input, authentication));
+                .body(robotCommandService.send(id, input, authentication));
     }
 }

@@ -38,7 +38,7 @@ public class MqttConfig {
         options.setServerURIs(new String[]{properties.getBrokerUrl()});
         options.setConnectionTimeout(properties.getConnectionTimeoutSeconds());
         options.setKeepAliveInterval(properties.getKeepAliveSeconds());
-        options.setCleanSession(true);
+        options.setCleanSession(true); //bat dau phien mqtt moi khi ket noi
 
         options.setAutomaticReconnect(true);
         options.setMaxReconnectDelay(properties.getRecoveryIntervalMs());
@@ -83,7 +83,7 @@ public class MqttConfig {
         adapter.setQos(0, 1, 1, 1, 1);
         adapter.setConverter(new DefaultPahoMessageConverter());
         adapter.setCompletionTimeout(properties.getConnectionTimeoutSeconds() * 1000L);
-        adapter.setOutputChannel(inputChannel);
+        adapter.setOutputChannel(inputChannel); //dua ban tin nhan duoc vao input channel
         adapter.setErrorChannel(errorChannel);
         return adapter;
     }
@@ -97,7 +97,7 @@ public class MqttConfig {
         handler.setDefaultQos(1);
         handler.setDefaultRetained(false);
         handler.setCompletionTimeout(properties.getConnectionTimeoutSeconds() * 1000L);
-        // The caller supplies the target robot topic using MqttHeaders.TOPIC.
+
         return handler;
     }
 
@@ -112,7 +112,7 @@ public class MqttConfig {
     @Bean
     @ServiceActivator(inputChannel = "mqttErrorChannel")
     public MessageHandler mqttErrorHandler() {
-        // Avoid logging payloads or connection credentials embedded in exceptions.
+
         return message -> log.warn("MQTT inbound processing failed ({})",
                 message.getPayload().getClass().getSimpleName());
     }
